@@ -67,6 +67,20 @@ theorem gasRefund_le_counter (fork : Fork) (used refundCounter : Nat) :
   rw [gasRefund_eq_min]
   exact Nat.min_le_right _ _
 
+/-- The refund lost to the cap is the refund counter minus the cap, with subtraction at zero. -/
+theorem sub_gasRefund (fork : Fork) (used refundCounter : Nat) :
+    refundCounter - gasRefund fork used refundCounter =
+      refundCounter - used / maxRefundQuotient fork := by
+  rw [gasRefund_eq_min]
+  omega
+
+/-- The whole refund counter is refunded exactly when it fits under the cap. -/
+theorem gasRefund_eq_counter_iff (fork : Fork) (used refundCounter : Nat) :
+    gasRefund fork used refundCounter = refundCounter ↔
+      refundCounter ≤ used / maxRefundQuotient fork := by
+  rw [gasRefund_eq_min]
+  omega
+
 /-! ## The gas used -/
 
 /-- From Pectra, a transaction uses at least its call data floor. -/
@@ -86,6 +100,52 @@ theorem gasUsed_le_gas {fork : Fork} {sender : Address} {tx : Transaction}
     have := calldataFloor_le_minimumGas hFork sender tx
     exact Nat.max_le.mpr ⟨by omega, by omega⟩
   · omega
+
+/-- Gas used exceeds the limit by exactly the excess of the call data floor from Pectra. -/
+theorem gasUsed_sub_gas (fork : Fork) (sender : Address) (tx : Transaction)
+    (gasLeft refundCounter : Nat) :
+    gasUsed fork sender tx gasLeft refundCounter - tx.gas.toNat =
+      if fork ≥ .pectra then calldataFloor fork sender tx - tx.gas.toNat else 0 := by
+  simp only [gasUsed]
+  split
+  · omega
+  · omega
+
+/-- The gas used exceeds the limit exactly when Pectra applies and the floor exceeds it. -/
+theorem gas_lt_gasUsed_iff (fork : Fork) (sender : Address) (tx : Transaction)
+    (gasLeft refundCounter : Nat) :
+    tx.gas.toNat < gasUsed fork sender tx gasLeft refundCounter ↔
+      fork ≥ .pectra ∧ tx.gas.toNat < calldataFloor fork sender tx := by
+  rw [← Nat.sub_pos_iff_lt, gasUsed_sub_gas]
+  split
+  · rename_i h
+    simp only [h, true_and, Nat.sub_pos_iff_lt]
+  · rename_i h
+    simp only [h, false_and, Nat.lt_irrefl]
+
+/-! ## The blob fee cap -/
+
+open EthLib.Execution.Fees.BlobBaseFee (calculateDataFee getBaseFeePerBlobGas)
+
+/-- The blob fee exceeds the cap by the blob gas times the excess of the base fee per blob gas. -/
+theorem calculateDataFee_sub_blobFeeCap (schedule : BlobSchedule) (excessBlobGas : Nat)
+    (tx : BlobTransaction) :
+    calculateDataFee schedule excessBlobGas (.blob tx) -
+        calculateTotalBlobGas (.blob tx) * tx.maxFeePerBlobGas.toNat =
+      calculateTotalBlobGas (.blob tx) *
+        (getBaseFeePerBlobGas schedule excessBlobGas - tx.maxFeePerBlobGas.toNat) := by
+  rw [calculateDataFee, Nat.mul_sub_left_distrib]
+
+/-- The blob fee fits the cap exactly when there are no blobs or the base fee fits the cap. -/
+theorem calculateDataFee_le_blobFeeCap_iff (schedule : BlobSchedule) (excessBlobGas : Nat)
+    (tx : BlobTransaction) :
+    calculateDataFee schedule excessBlobGas (.blob tx) ≤
+        calculateTotalBlobGas (.blob tx) * tx.maxFeePerBlobGas.toNat ↔
+      tx.blobVersionedHashes.length = 0 ∨
+        getBaseFeePerBlobGas schedule excessBlobGas ≤ tx.maxFeePerBlobGas.toNat := by
+  rw [← Nat.sub_eq_zero_iff_le, calculateDataFee_sub_blobFeeCap]
+  have positive : GAS_PER_BLOB ≠ 0 := by decide
+  simp only [calculateTotalBlobGas, Nat.mul_eq_zero, Nat.sub_eq_zero_iff_le, positive, false_or]
 
 /-! ## The price per gas -/
 
