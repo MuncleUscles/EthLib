@@ -20,7 +20,7 @@ Its rules change at Tangerine Whistle, Spurious Dragon, London, Paris, Cancun an
 
 namespace EthLib.Execution.Evm
 
-open EthLib.Base (Address Fork U256)
+open EthLib.Base (Address Fork U256 toAddressMasked)
 open EthLib.Execution.State (TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
@@ -96,6 +96,148 @@ theorem finishSelfdestruct_keeps_of_provisional {beneficiary : Address} {refund 
 theorem refund_selfdestruct_of_london (london : fork ≥ .london) :
     (gasSchedule fork).REFUND_SELF_DESTRUCT = 0 := by
   simp [gasSchedule, london]
+
+/-! ## Error ordering -/
+
+private theorem selfdestruct_pop_cons (evm : Evm fork Nat) (word : U256) (rest : Stack)
+    (stack : evm.stack.val = word :: rest.val) :
+    popWord evm = .ok (word, { evm with stack := rest }) := by
+  have full : evm.stack = ⟨word :: rest.val, stack ▸ evm.stack.property⟩ :=
+    Subtype.ext stack
+  unfold popWord
+  rw [full]
+  all_goals rfl
+
+/-- From Glamsterdam, a static frame fails before SELFDESTRUCT reads the stack. -/
+theorem selfdestructStep_of_static (evm : Evm fork Nat)
+    (late : fork ≥ .glamsterdam) (static : evm.message.isStatic = true) :
+    selfdestructStep fork evm = .error .writeInStaticContext := by
+  unfold selfdestructStep
+  split
+  · rfl
+  · rename_i dynamic
+    exact (dynamic ⟨late, static⟩).elim
+
+/-- An empty stack fails once the initial static check has passed. -/
+theorem selfdestructStep_of_stack_underflow (evm : Evm fork Nat) (empty : evm.stack.val = [])
+    (allowed : ¬(fork ≥ .glamsterdam ∧ evm.message.isStatic = true)) :
+    selfdestructStep fork evm = .error .stackUnderflow := by
+  have pop : popWord evm = .error .stackUnderflow := by
+    have stack : evm.stack = ⟨[], empty ▸ evm.stack.property⟩ := Subtype.ext empty
+    unfold popWord
+    rw [stack]
+    all_goals rfl
+  unfold selfdestructStep
+  split
+  · rename_i blocked
+    exact (allowed blocked).elim
+  · change (popWord evm >>= _) = _
+    rw [pop]
+    all_goals rfl
+
+private theorem selfdestructStep_after_pop (evm : Evm fork Nat) (word : U256) (rest : Stack)
+    (stack : evm.stack.val = word :: rest.val)
+    (allowed : ¬(fork ≥ .glamsterdam ∧ evm.message.isStatic = true)) :
+    let beneficiary := toAddressMasked word
+    let access := accessAddress { evm with stack := rest } beneficiary
+    let readFrame := recordAccountRead access.2 beneficiary
+    let originator := readFrame.message.currentTarget
+    let creates := selfdestructCreatesAccount fork readFrame.state originator beneficiary
+    let refund := if originator ∈ readFrame.substate.accountsToDelete then 0
+      else (gasSchedule fork).REFUND_SELF_DESTRUCT
+    selfdestructStep fork evm = (do
+      checkGas access.2 (selfdestructCost fork access.1 false)
+      keepReads readFrame id do
+        let charged ← chargeGas readFrame (selfdestructCost fork access.1 creates)
+        let paid ← chargeStateGas charged (selfdestructStateGas fork creates)
+        finishSelfdestruct fork beneficiary refund paid) := by
+  dsimp only
+  unfold selfdestructStep
+  split
+  · rename_i blocked
+    exact (allowed blocked).elim
+  · change (popWord evm >>= _) = _
+    rw [selfdestruct_pop_cons evm word rest stack]
+    all_goals rfl
+
+/-- From Glamsterdam, failing the gas check for an existing beneficiary precedes its read. -/
+theorem selfdestructStep_of_precheck (evm : Evm fork Nat) (word : U256) (rest : Stack)
+    (stack : evm.stack.val = word :: rest.val)
+    (late : fork ≥ .glamsterdam) (dynamic : evm.message.isStatic = false)
+    (short : let access := accessAddress { evm with stack := rest } (toAddressMasked word)
+      access.2.gas < selfdestructCost fork access.1 false) :
+    selfdestructStep fork evm = .error .outOfGas := by
+  have allowed : ¬(fork ≥ .glamsterdam ∧ evm.message.isStatic = true) := by
+    simp [dynamic]
+  rw [selfdestructStep_after_pop evm word rest stack allowed]
+  dsimp only at short ⊢
+  unfold checkGas
+  split
+  · rfl
+  · rename_i enough
+    exact (enough ⟨late, short⟩).elim
+
+/-- After the beneficiary read, a failed gas charge halts the frame and keeps that read. -/
+theorem selfdestructStep_halts_of_gas (evm : Evm fork Nat) (word : U256) (rest : Stack)
+    (stack : evm.stack.val = word :: rest.val)
+    (allowed : ¬(fork ≥ .glamsterdam ∧ evm.message.isStatic = true)) :
+    let beneficiary := toAddressMasked word
+    let access := accessAddress { evm with stack := rest } beneficiary
+    let readFrame := recordAccountRead access.2 beneficiary
+    let creates := selfdestructCreatesAccount fork readFrame.state
+      readFrame.message.currentTarget beneficiary
+    let cost := selfdestructCost fork access.1 creates
+    let stateGas := selfdestructStateGas fork creates
+    (fork < .glamsterdam ∨ selfdestructCost fork access.1 false ≤ access.2.gas) →
+    (readFrame.gas < cost ∨ readFrame.gas - cost < stateGas) →
+    selfdestructStep fork evm = .ok (exceptionalHalt readFrame .outOfGas) := by
+  intro beneficiary access readFrame creates cost stateGas checked short
+  rw [selfdestructStep_after_pop evm word rest stack allowed]
+  have noError : ¬(fork ≥ .glamsterdam ∧
+      GasMeter.gasLeft access.2.gas < selfdestructCost fork access.1 false) := by
+    intro wouldFail
+    rcases checked with early | enough
+    · exact Nat.not_le_of_lt early wouldFail.1
+    · exact (Nat.not_lt.mpr enough) wouldFail.2
+  have check : checkGas access.2 (selfdestructCost fork access.1 false) = .ok () := by
+    unfold checkGas
+    split
+    · rename_i wouldFail
+      exact (noError wouldFail).elim
+    · rfl
+  let refund := if readFrame.message.currentTarget ∈ readFrame.substate.accountsToDelete
+    then 0 else (gasSchedule fork).REFUND_SELF_DESTRUCT
+  change (checkGas access.2 (selfdestructCost fork access.1 false) >>= fun _ =>
+    keepReads readFrame id (do
+      let charged ← chargeGas readFrame cost
+      let paid ← chargeStateGas charged stateGas
+      finishSelfdestruct fork beneficiary refund paid)) = _
+  rw [check]
+  change keepReads readFrame id (do
+    let charged ← chargeGas readFrame cost
+    let paid ← chargeStateGas charged stateGas
+    finishSelfdestruct fork beneficiary refund paid) = _
+  by_cases execution : readFrame.gas < cost
+  · have failed : chargeGas readFrame cost = .error .outOfGas := by
+      unfold chargeGas
+      simp only [GasMeter.charge, execution, ↓reduceIte]
+      all_goals rfl
+    rw [failed]
+    all_goals rfl
+  · have paid : chargeGas readFrame cost = .ok { readFrame with gas := readFrame.gas - cost } := by
+      unfold chargeGas
+      simp only [GasMeter.charge, execution, ↓reduceIte]
+      all_goals rfl
+    rw [paid]
+    let charged := { readFrame with gas := readFrame.gas - cost }
+    have shortState : charged.gas < stateGas := short.resolve_left execution
+    have failed : chargeStateGas charged stateGas = .error .outOfGas := by
+      unfold chargeStateGas
+      simp only [GasMeter.chargeState, shortState, ↓reduceIte]
+      all_goals rfl
+    change keepReads readFrame id (chargeStateGas charged stateGas >>= _) = _
+    rw [failed]
+    all_goals rfl
 
 /-! ## The ether -/
 
