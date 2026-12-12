@@ -10,8 +10,6 @@ import EthLib.Base.Proofs.List
 
 A successful selection returns `count` distinct groups, sorted, each below the number of groups.
 
-A request for every group returns all of them, and a request for more fails.
-
 A node that asks for more groups keeps every group it had, whatever the fuel of each search.
 
 The groups split the columns: a column belongs to the group of its residue.
@@ -587,6 +585,94 @@ theorem getCustodyColumns_length {preset : Preset} {nodeId : NodeID} {count : UI
   rw [getCustodyColumns_eq computed chosen, ← (getCustodyGroups_ok chosen).1, ← List.flatMap_def,
     Base.length_flatMap_eq_mul (k := (preset.NUMBER_OF_COLUMNS /
       config.NUMBER_OF_CUSTODY_GROUPS).toNat) fun _ _ => by simp, Nat.mul_comm]
+
+/-! ## Shared custody columns -/
+
+private abbrev groupColumns (config : Config) (preset : Preset) (group : CustodyIndex) :
+    List ColumnIndex :=
+  (List.range (preset.NUMBER_OF_COLUMNS / config.NUMBER_OF_CUSTODY_GROUPS).toNat).map
+    fun i => config.NUMBER_OF_CUSTODY_GROUPS * UInt64.ofNat i + group
+
+private theorem group_ok {preset : Preset} {group : CustodyIndex}
+    (valid : group < config.NUMBER_OF_CUSTODY_GROUPS) :
+    computeColumnsForCustodyGroup config preset group = .ok (groupColumns config preset group) := by
+  simp only [computeColumnsForCustodyGroup, valid, ↓reduceIte]
+
+private theorem filter_expansion {preset : Preset} (groups other : List CustodyIndex)
+    (columns : List ColumnIndex)
+    (included : ∀ g ∈ groups, ∀ c ∈ groupColumns config preset g,
+      c ∈ columns ↔ g ∈ other) :
+    ((groups.flatMap (groupColumns config preset)).filter (fun c => columns.contains c)) =
+      (groups.filter (fun g => other.contains g)).flatMap (groupColumns config preset) := by
+  induction groups with
+  | nil => rfl
+  | cons g rest ih =>
+    have restIncluded : ∀ x ∈ rest, ∀ c ∈ groupColumns config preset x,
+        c ∈ columns ↔ x ∈ other :=
+      fun x hx => included x (List.mem_cons_of_mem g hx)
+    have tail := ih restIncluded
+    have head := included g List.mem_cons_self
+    rw [List.flatMap_cons, List.filter_append, tail]
+    by_cases belongs : g ∈ other
+    · have all : ((groupColumns config preset g).filter (fun c => columns.contains c)) =
+          groupColumns config preset g :=
+        List.filter_eq_self.mpr fun c hc => List.contains_iff_mem.mpr ((head c hc).mpr belongs)
+      rw [all, List.filter_cons_of_pos (List.contains_iff_mem.mpr belongs), List.flatMap_cons]
+    · have noneHeld : ((groupColumns config preset g).filter (fun c => columns.contains c)) =
+          [] :=
+        List.filter_eq_nil_iff.mpr fun c hc held =>
+          belongs ((head c hc).mp (List.contains_iff_mem.mp held))
+      have excluded : ¬other.contains g := fun held => belongs (List.contains_iff_mem.mp held)
+      rw [noneHeld, List.filter_cons_of_neg excluded, List.nil_append]
+
+/-- Filtering one custody assignment by another keeps the columns of the shared groups.
+
+The length is the number of shared groups times the number of columns per group. -/
+theorem getCustodyColumns_filter_shared {preset : Preset} {node1 node2 : NodeID}
+    {count1 count2 : UInt64} {fuel1 fuel2 : Nat}
+    {groups1 groups2 : List CustodyIndex} {columns1 columns2 : List ColumnIndex}
+    (chosen1 : getCustodyGroups config node1 count1 fuel1 = .ok groups1)
+    (chosen2 : getCustodyGroups config node2 count2 fuel2 = .ok groups2)
+    (output1 : getCustodyColumns config preset node1 count1 fuel1 = .ok columns1)
+    (output2 : getCustodyColumns config preset node2 count2 fuel2 = .ok columns2) :
+    (columns1.filter (fun c => columns2.contains c)) =
+      ((groups1.filter (fun g => groups2.contains g)).map fun g =>
+        (List.range (preset.NUMBER_OF_COLUMNS / config.NUMBER_OF_CUSTODY_GROUPS).toNat).map
+          fun i => config.NUMBER_OF_CUSTODY_GROUPS * UInt64.ofNat i + g).flatten ∧
+    (columns1.filter (fun c => columns2.contains c)).length =
+      (groups1.filter (fun g => groups2.contains g)).length *
+        (preset.NUMBER_OF_COLUMNS / config.NUMBER_OF_CUSTODY_GROUPS).toNat := by
+  have select : ∀ g ∈ groups1, ∀ c ∈ groupColumns config preset g, c ∈ columns2 ↔ g ∈ groups2 := by
+    intro g hg c hc
+    have calculated : computeColumnsForCustodyGroup config preset g =
+        .ok (groupColumns config preset g) :=
+      group_ok ((getCustodyGroups_ok chosen1).2.2 g hg)
+    have residue := ((mem_computeColumnsForCustodyGroup calculated c).mp hc).2
+    constructor
+    · intro held
+      obtain ⟨other, member, _, otherOk, inOther⟩ :=
+        (mem_getCustodyColumns output2 chosen2 c).mp held
+      have otherResidue := ((mem_computeColumnsForCustodyGroup otherOk c).mp inOther).2
+      have same : other = g := UInt64.toNat_inj.mp (otherResidue.symm.trans residue)
+      exact same ▸ member
+    · intro held
+      exact (mem_getCustodyColumns output2 chosen2 c).mpr ⟨g, held, _, calculated, hc⟩
+  have expanded : columns1 = groups1.flatMap (groupColumns config preset) := by
+    rw [List.flatMap_def]
+    exact getCustodyColumns_eq output1 chosen1
+  have exactColumns :
+      columns1.filter (fun c => columns2.contains c) =
+        (groups1.filter (fun g => groups2.contains g)).flatMap (groupColumns config preset) := by
+    rw [expanded]
+    exact filter_expansion groups1 groups2 columns2 select
+  refine ⟨?_, ?_⟩
+  · rw [← List.flatMap_def]
+    exact exactColumns
+  · rw [exactColumns, Base.length_flatMap_eq_mul (k :=
+      (preset.NUMBER_OF_COLUMNS / config.NUMBER_OF_CUSTODY_GROUPS).toNat) (fun _ _ => by
+        simp only [groupColumns, List.length_map, List.length_range]), Nat.mul_comm]
+
+/-! ## Distinct custody columns -/
 
 /-- Let `N` be the number of groups, and `k = floor(NUMBER_OF_COLUMNS / N)`.
 
