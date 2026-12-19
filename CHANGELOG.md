@@ -9,13 +9,17 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, the evidence of a slashing in a block is spent at every later state of a run ([#6815](https://github.com/ethereum/EthLib/pull/6815)).
+- In Lean, a slashing in a block leaves each validator it names unslashable at every later state of a run ([#6815](https://github.com/ethereum/EthLib/pull/6815)).
   The run may pass through slots, epochs, upgrades and blocks.
+  A validator not yet activated at the block is the one exception.
   `proposerSlashing_slashed_of_run` (new, `Consensus/Proofs/Transition/SpentSlashing.lean`) states that the proposer of a proposer slashing in the block stays slashed.
+  `processProposerSlashing_notSlashable_of_run` (new, same file) states that a later well-formed proposer slashing on the same proposer fails as not slashable.
   `attesterSlashing_unslashable_of_run` (new, same file) states that a validator named in both attestations of an attester slashing in the block, and activated at the block, is not slashable.
-  It assumes ordered balance caps and that each validator exits before it withdraws.
-  `processProposerSlashing_notSlashable_of_run` and `processAttesterSlashing_noneSlashed_of_run` (new, same file) give the error of the same evidence at such a state.
+  `processAttesterSlashing_noneSlashed_of_run` (new, same file) states that a later attester slashing on only such validators fails as slashing no one.
+  It needs two conflicting attestations, each valid at the later state.
+  The two attester statements assume ordered balance caps and that each validator exits no later than it can withdraw.
   `SlashedPersistence.slashedFlag_true` (new, `Consensus/Proofs/Transition/SlashedPersistence.lean`) reads a kept slashed flag by its index.
+  `registryLifecycle_operationsInput` (new, `Consensus/Proofs/Transition/RegistryLifecycle.lean`) states that the steps of a block before its operations keep the lifecycle of the registry.
   No existing statement changes.
 
 - In Lean, the index checks of a multiproof accept a request exactly when it is nonempty, has no repeated index, and no claim is zero, the root or an ancestor of another claim ([#6814](https://github.com/ethereum/EthLib/pull/6814)).
