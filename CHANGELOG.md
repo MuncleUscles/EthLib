@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the evidence of a slashing in a block is spent at every later state of a run ([#6815](https://github.com/ethereum/EthLib/pull/6815)).
+  The run may pass through slots, epochs, upgrades and blocks.
+  `proposerSlashing_slashed_of_run` (new, `Consensus/Proofs/Transition/SpentSlashing.lean`) states that the proposer of a proposer slashing in the block stays slashed.
+  `attesterSlashing_unslashable_of_run` (new, same file) states that a validator named in both attestations of an attester slashing in the block, and activated at the block, is not slashable.
+  It assumes ordered balance caps and that each validator exits before it withdraws.
+  `processProposerSlashing_notSlashable_of_run` and `processAttesterSlashing_noneSlashed_of_run` (new, same file) give the error of the same evidence at such a state.
+  `SlashedPersistence.slashedFlag_true` (new, `Consensus/Proofs/Transition/SlashedPersistence.lean`) reads a kept slashed flag by its index.
+  No existing statement changes.
+
 - In Lean, the index checks of a multiproof accept a request exactly when it is nonempty, has no repeated index, and no claim is zero, the root or an ancestor of another claim ([#6814](https://github.com/ethereum/EthLib/pull/6814)).
   `rejectRelated_eq_ok_iff` (new, `Serialization/Proofs/Ssz/Merkle/ClaimChecks.lean`) states it.
   `rejectClaimPaths_eq_ok_iff` (new, same file) states when the claims still to check pass: each is at least 2, and none of its strict ancestors below the root is claimed.
