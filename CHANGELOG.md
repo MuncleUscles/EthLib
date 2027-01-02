@@ -9,10 +9,11 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, prove pre-execution transaction gas floors and per-receipt gas bounds from Pectra through Glamsterdam ([#7853](https://github.com/ethereum/EthLib/pull/7853)).
-  `transactionGasFloor` (new, `Execution/Proofs/Blocks/GasFloors.lean`) bounds transaction gas from the transaction fields alone, without recovering its sender.
-  `sum_transactionGasFloor_le_gasUsed` and `stateTransition_executionCapacity_le` (new, same file) show that the header gas used covers all floors and each execution reservation fits after the preceding floors.
-  `stateTransition_receipt_gas_bounds` (new, same file) bounds every receipt cumulative gas increment between its floor and its transaction gas limit.
+- In Lean, prove from Pectra that a gas floor read from the transaction alone bounds block and receipt gas ([#7853](https://github.com/ethereum/EthLib/pull/7853)).
+  `transactionGasFloor` (new, `Execution/Proofs/Blocks/GasFloors.lean`) is the call data floor of a transaction as if its recipient sent it, and `transactionGasFloor_le_calldataFloor` (new, same file) shows that it is at most the call data floor from any sender.
+  `stateTransition_sum_transactionGasFloor_le_gasUsed` (new, same file) shows that the header gas used of an accepted block covers the sum of the floors.
+  `runBody_executionCapacity_le` (new, same file) shows that, in a body that runs, each transaction reservation fits in the block gas limit after the floors before it.
+  `runBody_cumulativeGasUsed_bounds` (new, same file) shows that each receipt adds at least the floor and at most the gas limit of its transaction to the cumulative gas.
 
 - In Lean, prove that a node keeps its long-lived attestation subnets for any two epochs in one subscription period ([#7847](https://github.com/ethereum/EthLib/pull/7847)).
   `computeSubscribedSubnets_eq_of_period_eq` (new, `Networking/Proofs/Gossip/Subnet.lean`) gives the same subnets at two epochs with the same `floor((epoch + node_id mod EPOCHS_PER_SUBNET_SUBSCRIPTION) / EPOCHS_PER_SUBNET_SUBSCRIPTION)`, when each epoch plus the offset fits in 64 bits.
