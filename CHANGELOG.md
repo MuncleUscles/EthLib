@@ -9,9 +9,10 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, prove that a Fulu node can answer every requested custody column in its advertised window from retained samples ([#7854](https://github.com/ethereum/EthLib/pull/7854)).
-  `exists_valid_dataColumnSidecarsByRootResponse_of_advertiseCustody` (new, `Consensus/Proofs/ReqResp/CustodyReplies.lean`) serves the final custody columns in request order with verified inclusion, shape, and KZG proofs.
-  It also covers older accepted blocks when sampling already covers the final custody count.
+- In Lean, prove that a Fulu node that keeps the verified columns it sampled answers in full each request by root for its custody columns ([#7854](https://github.com/ethereum/EthLib/pull/7854)).
+  `length_serveColumnsByRoot_eq_of_advertiseCustody` (new, `Consensus/Proofs/ReqResp/ColumnServingCustody.lean`) covers accepted blocks with blobs from the earliest available slot on, each sampled with the count of an update no earlier than the one in force at its slot.
+  It covers any accepted block with blobs when the last custody count is at most `SAMPLES_PER_SLOT`.
+  `advertiseCustody_custodyGroupCount_eq_of_earliestAvailableSlot_le` (new, `Consensus/Proofs/HonestProposer.lean`) shows that, across custody updates at nondecreasing slots, from the earliest available slot on, each update from the one in force at a slot has the last count.
 
 - In Lean, prove that from Gloas a block fails when it carries a voluntary exit for a validator that is already exiting after its parent payload ([#7861](https://github.com/ethereum/EthLib/pull/7861)).
   `processBlock_ne_ok_of_exiting_after_parent` (new, `Consensus/Proofs/Transition/ExitAfterParentPayload.lean`) covers an exit that a full withdrawal request or a consolidation request of the parent payload starts.
