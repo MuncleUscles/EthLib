@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, prove custody of builder ether from Gloas ([#7865](https://github.com/ethereum/EthLib/pull/7865)).
+  `BuilderPlaced` and `BuilderNamed` (new, `Consensus/Proofs/Transition/BuilderCustody.lean`) record when a signed deposit named a builder position.
+  `BuilderSafe` (new) states the quorum, slot-count, and registry bounds that keep builder debts covered.
+  `Run.builder_named_of_getBuilder` (new) shows that every builder got its execution address from a signed registering deposit.
+  `Step.builder_balance_le_add_chargedWithdrawals` (new) bounds each builder balance drop by its charged withdrawals.
+  `Step.builder_withdrawal_origin` (new) shows that every nonzero builder withdrawal pays that address or an earlier signed bid.
+
 - In Lean, prove that from Gloas a block fails when it carries a voluntary exit for a validator that is already exiting after its parent payload ([#7861](https://github.com/ethereum/EthLib/pull/7861)).
   `processBlock_ne_ok_of_exiting_after_parent` (new, `Consensus/Proofs/Transition/ExitAfterParentPayload.lean`) covers an exit that a full withdrawal request or a consolidation request of the parent payload starts.
   `processVoluntaryExit_ne_ok_of_exiting` (new, same file) rejects a voluntary exit for a validator whose exit epoch is set.
