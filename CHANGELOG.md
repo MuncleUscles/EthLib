@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, prove minimum lock times for staked ether across all forks ([#7864](https://github.com/ethereum/EthLib/pull/7864)).
+  `EjectedInRun` (new, `Consensus/Proofs/Transition/StakeLock.lean`) records when a run can eject a validator.
+  `StakeLocked` (new) says it cannot withdraw and no block pays it below 32 ETH.
+  `Run.stakeLocked_of_unactivated` (new) shows that a validator without an activation epoch stays locked for the activation, exit, and withdrawability delays (266 epochs on mainnet if ejected, 522 epochs otherwise).
+  `Run.stakeLocked_of_active` and `Run.slashed_or_slashable_of_active` (new) show that an active validator stays locked and remains slashed or slashable for at least the minimum withdrawability delay (256 epochs on mainnet).
+  `Run.exit_gt_activation_add_service_of_not_ejected` (new) shows that every non-slashing, non-ejection exit occurs strictly after the shard committee period and the seed lookahead.
+
 - In Lean, prove that from Gloas a block fails when it carries a voluntary exit for a validator that is already exiting after its parent payload ([#7861](https://github.com/ethereum/EthLib/pull/7861)).
   `processBlock_ne_ok_of_exiting_after_parent` (new, `Consensus/Proofs/Transition/ExitAfterParentPayload.lean`) covers an exit that a full withdrawal request or a consolidation request of the parent payload starts.
   `processVoluntaryExit_ne_ok_of_exiting` (new, same file) rejects a voluntary exit for a validator whose exit epoch is set.
